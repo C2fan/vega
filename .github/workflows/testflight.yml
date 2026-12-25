@@ -41,8 +41,8 @@ jobs:
           PLIST
           # Wegwerf-Zertifikat nur fuer die Zwischensignatur
           P=$(uuidgen); K="$RUNNER_TEMP/t.keychain-db"
-          printf '[r]\ndistinguished_name=d\nx509_extensions=e\nprompt=no\n[d]\nCN=Vega Zwischensignatur\n[e]\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=critical,codeSigning\n' > c.cnf
-          /usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 2 -keyout k.pem -out c.pem -config c.cnf 2>/dev/null
+          printf '[req]\ndistinguished_name=d\nx509_extensions=e\nprompt=no\n[d]\nCN=Vega Zwischensignatur\n[e]\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=critical,codeSigning\n' > c.cnf
+          /usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 2 -keyout k.pem -out c.pem -config c.cnf
           /usr/bin/openssl pkcs12 -export -inkey k.pem -in c.pem -out c.p12 -passout "pass:$P"
           security create-keychain -p "$P" "$K"; security unlock-keychain -p "$P" "$K"
           security import c.p12 -k "$K" -P "$P" -T /usr/bin/codesign >/dev/null
