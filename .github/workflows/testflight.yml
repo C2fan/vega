@@ -23,40 +23,48 @@ jobs:
           xcodebuild archive -project Vega.xcodeproj -scheme Vega -configuration Release \
             -destination 'generic/platform=iOS' -archivePath "$PWD/build/Vega.xcarchive" \
             CURRENT_PROJECT_VERSION=${{ github.run_number }} CODE_SIGNING_ALLOWED=NO 2>&1 | tee build.log
-          # HomeKit-Freigabe eintragen. Richtig signiert wird erst beim Hochladen.
-          APP=build/Vega.xcarchive/Products/Applications/Vega.app
-          codesign --force --sign - --entitlements Vega/Vega.entitlements "$APP"
-          codesign -d --entitlements - "$APP"
-          plutil -p "$APP/Info.plist" | grep -E 'CFBundleIdentifier|CFBundleVersion|MinimumOSVersion|UsageDescription'
-      - name: Signieren und hochladen
+      - name: Signierwege vergleichen
         env:
           KEY_P8: ${{ secrets.ASC_KEY_P8 }}
         run: |
-          if [ -z "$KEY_ID" ] || [ -z "$ISSUER_ID" ] || [ -z "$TEAM_ID" ] || [ -z "$KEY_P8" ]; then
-            echo "## Noch nicht hochgeladen: Es fehlen Zugangsdaten unter Settings > Secrets" >> "$GITHUB_STEP_SUMMARY"
-            echo "::warning::Secrets fehlen, Upload übersprungen"
-            exit 0
-          fi
-          set -o pipefail
           KEY="$RUNNER_TEMP/AuthKey.p8"
           trap 'rm -f "$KEY"' EXIT
           (umask 077; printf '%s\n' "$KEY_P8" > "$KEY")
           cat > export.plist <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0"><dict>
             <key>method</key><string>app-store-connect</string>
-            <key>destination</key><string>upload</string>
+            <key>destination</key><string>export</string>
             <key>signingStyle</key><string>automatic</string>
             <key>teamID</key><string>${TEAM_ID}</string>
-            <key>testFlightInternalTestingOnly</key><true/>
           </dict></plist>
           PLIST
-          plutil -lint export.plist
-          xcodebuild -exportArchive -archivePath build/Vega.xcarchive -exportOptionsPlist export.plist \
-            -exportPath build/export -allowProvisioningUpdates -authenticationKeyPath "$KEY" \
-            -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID" 2>&1 | tee -a build.log
-          echo "## Hochgeladen. In etwa 5 bis 30 Minuten erscheint die App in TestFlight." >> "$GITHUB_STEP_SUMMARY"
+          # Wegwerf-Zertifikat nur fuer die Zwischensignatur
+          P=$(uuidgen); K="$RUNNER_TEMP/t.keychain-db"
+          printf '[r]\ndistinguished_name=d\nx509_extensions=e\nprompt=no\n[d]\nCN=Vega Zwischensignatur\n[e]\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=critical,codeSigning\n' > c.cnf
+          /usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 2 -keyout k.pem -out c.pem -config c.cnf 2>/dev/null
+          /usr/bin/openssl pkcs12 -export -inkey k.pem -in c.pem -out c.p12 -passout "pass:$P"
+          security create-keychain -p "$P" "$K"; security unlock-keychain -p "$P" "$K"
+          security import c.p12 -k "$K" -P "$P" -T /usr/bin/codesign >/dev/null
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$P" "$K" >/dev/null
+          security list-keychains -d user -s "$K" $(security list-keychains -d user | tr -d '"')
+          HASH=$(security find-certificate -c "Vega Zwischensignatur" -Z "$K" | awk '/SHA-1/{print $3}')
+          for V in adhoc selbst ohne; do
+            cp -R build/Vega.xcarchive "build/$V.xcarchive"
+            APP="build/$V.xcarchive/Products/Applications/Vega.app"
+            [ $V = adhoc ] && codesign --force --sign - --entitlements Vega/Vega.entitlements "$APP"
+            [ $V = selbst ] && codesign --force --sign "$HASH" --keychain "$K" --entitlements Vega/Vega.entitlements "$APP"
+            xcodebuild -exportArchive -archivePath "build/$V.xcarchive" -exportOptionsPlist export.plist -exportPath "build/out-$V" \
+              -allowProvisioningUpdates -authenticationKeyPath "$KEY" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID" > "$V.log" 2>&1 || true
+            echo "DIAG $V export: $(grep -E 'EXPORT|error:' "$V.log" | cut -c1-250 | tr '\n' ' ')"
+            mkdir "x-$V"; unzip -q "build/out-$V"/*.ipa -d "x-$V" || continue
+            B="x-$V/Payload/Vega.app"
+            codesign -dvvv "$B" > d.txt 2>&1 || true
+            codesign -d -r- "$B" > r.txt 2>&1 || true
+            echo "DIAG $V flags: $(grep -o 'flags=[^ ]*' d.txt) distribution=$(grep -c 'Authority=Apple Distribution' d.txt) wwdr=$(grep -c 'Authority=Apple Worldwide' d.txt) cdhash-req=$(grep -c 'cdhash' r.txt) anchor-apple=$(grep -c 'anchor apple' r.txt) adhoc=$(grep -c 'Signature=adhoc' d.txt)"
+            echo "DIAG $V verify: $(codesign --verify --strict "$B" >/dev/null 2>&1 && echo ok || echo FEHLER)"
+            echo "DIAG $V homekit: $(codesign -d --entitlements - --xml "$B" 2>/dev/null | grep -c homekit) profil: $(ls "$B/embedded.mobileprovision" 2>/dev/null | wc -l)"
+          done
       - name: Fehler anzeigen
         if: failure()
         run: |
