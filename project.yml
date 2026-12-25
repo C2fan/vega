@@ -1,0 +1,42 @@
+name: Vega
+options:
+  bundleIdPrefix: de.vega
+  deploymentTarget:
+    iOS: "26.0"
+  developmentLanguage: de
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  Vega:
+    type: application
+    platform: iOS
+    sources: [Vega]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: de.vega.assistent
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGN_ENTITLEMENTS: Vega/Vega.entitlements
+    info:
+      path: Vega/Info.plist
+      properties:
+        CFBundleDisplayName: Vega
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: { UIColorName: Night }
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIUserInterfaceStyle: Dark
+        ITSAppUsesNonExemptEncryption: false
+        LSApplicationQueriesSchemes: [shortcuts]
+        CFBundleURLTypes:
+          - CFBundleURLName: de.vega.assistent
+            CFBundleURLSchemes: [vega]
+        NSMicrophoneUsageDescription: Damit der Assistent dich hören kann, wenn du auf Sprechen tippst.
+        NSSpeechRecognitionUsageDescription: Damit aus deiner Sprache Text wird.
+        NSCalendarsFullAccessUsageDescription: Damit der Assistent Termine vorlesen und anlegen kann.
+        NSRemindersFullAccessUsageDescription: Damit der Assistent Erinnerungen vorlesen, anlegen und abhaken kann.
+        NSLocationWhenInUseUsageDescription: Für das Wetter an deinem Standort.
+        NSHomeKitUsageDescription: Damit der Assistent Licht, Steckdosen, Heizung und Szenen steuern kann.
