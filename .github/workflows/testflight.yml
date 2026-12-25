@@ -1,0 +1,68 @@
+name: An TestFlight senden
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  testflight:
+    runs-on: macos-26
+    timeout-minutes: 40
+    env:
+      KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Projekt erzeugen
+        run: |
+          brew install xcodegen
+          xcodegen generate
+      - name: Archivieren
+        run: |
+          set -o pipefail
+          xcodebuild archive -project Vega.xcodeproj -scheme Vega -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$PWD/build/Vega.xcarchive" \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} CODE_SIGNING_ALLOWED=NO 2>&1 | tee build.log
+          # HomeKit-Freigabe eintragen. Richtig signiert wird erst beim Hochladen.
+          APP=build/Vega.xcarchive/Products/Applications/Vega.app
+          codesign --force --sign - --entitlements Vega/Vega.entitlements "$APP"
+          codesign -d --entitlements - "$APP"
+          plutil -p "$APP/Info.plist" | grep -E 'CFBundleIdentifier|CFBundleVersion|MinimumOSVersion|UsageDescription'
+      - name: Signieren und hochladen
+        env:
+          KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          if [ -z "$KEY_ID" ] || [ -z "$ISSUER_ID" ] || [ -z "$TEAM_ID" ] || [ -z "$KEY_P8" ]; then
+            echo "## Noch nicht hochgeladen: Es fehlen Zugangsdaten unter Settings > Secrets" >> "$GITHUB_STEP_SUMMARY"
+            echo "::warning::Secrets fehlen, Upload übersprungen"
+            exit 0
+          fi
+          set -o pipefail
+          KEY="$RUNNER_TEMP/AuthKey.p8"
+          trap 'rm -f "$KEY"' EXIT
+          (umask 077; printf '%s\n' "$KEY_P8" > "$KEY")
+          cat > export.plist <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>teamID</key><string>${TEAM_ID}</string>
+            <key>testFlightInternalTestingOnly</key><true/>
+          </dict></plist>
+          PLIST
+          plutil -lint export.plist
+          xcodebuild -exportArchive -archivePath build/Vega.xcarchive -exportOptionsPlist export.plist \
+            -exportPath build/export -allowProvisioningUpdates -authenticationKeyPath "$KEY" \
+            -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID" 2>&1 | tee -a build.log
+          echo "## Hochgeladen. In etwa 5 bis 30 Minuten erscheint die App in TestFlight." >> "$GITHUB_STEP_SUMMARY"
+      - name: Fehler anzeigen
+        if: failure()
+        run: |
+          {
+            echo "## Fehler"
+            echo '```'
+            grep -E "error:|Error " build.log | sed "s#$PWD/##g" | sort -u | head -40 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -14,7 +14,12 @@ Ohne das funktionieren alle festen Befehle (Wetter, Termine, Erinnerungen, Timer
 
 Ist der Lauf rot, steht auf seiner Übersichtsseite der Fehlertext. Schick ihn an Claude.
 
-## 2. Aufs iPhone installieren
+## 2a. Installieren mit bezahltem Apple-Entwicklerkonto (TestFlight)
+
+Einmalig unter Settings > Secrets and variables > Actions anlegen: `APPLE_TEAM_ID`, `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8`.
+Danach für jede neue Version: Actions > „An TestFlight senden“ > Run workflow. Die Bundle-ID ist `de.c2fan.vega`.
+
+## 2b. Installieren ohne bezahltes Konto (Sideloadly)
 
 1. Sideloadly von sideloadly.io laden. Es braucht iTunes und iCloud von Apples Website, nicht aus dem Microsoft Store.
 2. iPhone per USB anschließen und „Vertrauen“ antippen.
