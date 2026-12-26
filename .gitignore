@@ -4,3 +4,4 @@ Payload/
 *.xcodeproj
 build.log
 .DS_Store
+__pycache__/
